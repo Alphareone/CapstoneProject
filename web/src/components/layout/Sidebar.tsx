@@ -35,12 +35,12 @@ export default function Sidebar({
   const deleteSegment = useDeleteSegment();
 
   const { data: facets } = useFacets({
-    flag: [],
-    county_id: [],
-    auction_type: [],
-    property_type: [],
-    min_roi: null,
-    q: "",
+    flag: f.flag,
+    county_id: f.county_id,
+    auction_type: f.auction_type,
+    property_type: f.property_type,
+    min_roi: f.min_roi,
+    q: f.q,
     sort: f.sort,
     page: 1,
     page_size: 1,
@@ -48,6 +48,11 @@ export default function Sidebar({
 
   const roiCount = (threshold: number) =>
     facets?.roi_buckets?.find((b) => b.gte === threshold)?.count;
+
+  const countyCount = (countyId: string, fallback: number) => {
+    if (!facets) return fallback;
+    return facets.county?.find((c) => c.county_id === countyId)?.count ?? 0;
+  };
 
   const Title = ({ children }: { children: React.ReactNode }) => (
     <div className="mb-2 mt-4 px-[2px] text-xs font-extrabold uppercase tracking-wide text-ink2 first:mt-0">
@@ -86,16 +91,18 @@ export default function Sidebar({
       <Title>{t("f_flag")}</Title>
       <div className="flex flex-wrap gap-[7px]">
         {FLAGS.map((fl) => {
-          const cnt = facets?.flag?.[fl.v];
+          const active = f.flag.includes(fl.v);
+          const cnt = facets ? (facets.flag?.[fl.v] ?? 0) : undefined;
           return (
             <Chip
               key={fl.v}
-              active={f.flag.includes(fl.v)}
+              active={active}
+              disabled={!active && cnt === 0}
               dot={fl.d}
               onClick={() => f.toggle("flag", fl.v)}
             >
               {t(fl.k)}
-              {typeof cnt === "number" && cnt > 0 ? ` (${cnt})` : ""}
+              {typeof cnt === "number" ? ` (${cnt})` : ""}
             </Chip>
           );
         })}
@@ -103,31 +110,44 @@ export default function Sidebar({
 
       <Title>{t("f_county")}</Title>
       <div className="flex flex-col">
-        {(counties ?? []).map((c) => (
-          <label key={c.id} className="flex items-center gap-2 px-[2px] py-[5px] text-[13px]">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-[var(--accent)]"
-              checked={f.county_id.includes(c.id)}
-              onChange={() => f.toggle("county_id", c.id)}
-            />
-            {c.name} <span className="text-ink2">({c.opportunity_count})</span>
-          </label>
-        ))}
+        {(counties ?? []).map((c) => {
+          const checked = f.county_id.includes(c.id);
+          const cnt = countyCount(c.id, c.opportunity_count);
+          const disabled = !checked && cnt === 0;
+          return (
+            <label
+              key={c.id}
+              className={`flex items-center gap-2 px-[2px] py-[5px] text-[13px] ${
+                disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
+              }`}
+            >
+              <input
+                type="checkbox"
+                disabled={disabled}
+                className="h-4 w-4 accent-[var(--accent)]"
+                checked={checked}
+                onChange={() => f.toggle("county_id", c.id)}
+              />
+              {c.name} <span className="text-ink2">({cnt})</span>
+            </label>
+          );
+        })}
       </div>
 
       <Title>{t("f_auctiontype")}</Title>
       <div className="flex flex-wrap gap-[7px]">
         {AUCTIONS.map((a) => {
-          const cnt = facets?.auction_type?.[a];
+          const active = f.auction_type.includes(a);
+          const cnt = facets ? (facets.auction_type?.[a] ?? 0) : undefined;
           return (
             <Chip
               key={a}
-              active={f.auction_type.includes(a)}
+              active={active}
+              disabled={!active && cnt === 0}
               onClick={() => f.toggle("auction_type", a)}
             >
               {AUC_LBL[a] ?? a}
-              {typeof cnt === "number" && cnt > 0 ? ` (${cnt})` : ""}
+              {typeof cnt === "number" ? ` (${cnt})` : ""}
             </Chip>
           );
         })}
@@ -136,15 +156,17 @@ export default function Sidebar({
       <Title>{t("f_type")}</Title>
       <div className="flex flex-wrap gap-[7px]">
         {TYPES.map((ty) => {
-          const cnt = facets?.property_type?.[ty];
+          const active = f.property_type.includes(ty);
+          const cnt = facets ? (facets.property_type?.[ty] ?? 0) : undefined;
           return (
             <Chip
               key={ty}
-              active={f.property_type.includes(ty)}
+              active={active}
+              disabled={!active && cnt === 0}
               onClick={() => f.toggle("property_type", ty)}
             >
               {TYPE_LBL[ty] ?? ty}
-              {typeof cnt === "number" && cnt > 0 ? ` (${cnt})` : ""}
+              {typeof cnt === "number" ? ` (${cnt})` : ""}
             </Chip>
           );
         })}
@@ -153,11 +175,17 @@ export default function Sidebar({
       <Title>{t("f_roi")}</Title>
       <div className="flex flex-wrap gap-[7px]">
         {ROIS.map((r) => {
-          const cnt = roiCount(r.v);
+          const active = f.min_roi === r.v;
+          const cnt = facets ? (roiCount(r.v) ?? 0) : undefined;
           return (
-            <Chip key={r.v} active={f.min_roi === r.v} onClick={() => f.setRoi(r.v)}>
+            <Chip
+              key={r.v}
+              active={active}
+              disabled={!active && cnt === 0}
+              onClick={() => f.setRoi(r.v)}
+            >
               {r.l}
-              {typeof cnt === "number" && cnt > 0 ? ` (${cnt})` : ""}
+              {typeof cnt === "number" ? ` (${cnt})` : ""}
             </Chip>
           );
         })}

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import AuthShell from "@/components/auth/AuthShell";
-import OAuthButtons from "@/components/auth/OAuthButtons";
 import { authApi } from "@/hooks/useAuthApi";
 import { errorMessage } from "@/lib/api";
 
@@ -65,26 +64,6 @@ export default function LoginPage() {
           isSignUp ? "Error al registrar usuario" : t("invalid_credentials")
         )
       );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function onOAuth(provider: string) {
-    setLoading(true);
-    setError(null);
-    try {
-      const idToken = `stub:${email || `${provider}user@oauth.stub`}`;
-      const res = await authApi.oauth(provider, idToken);
-      navigate("/verify", {
-        state: {
-          challengeId: res.challenge_id,
-          email,
-          maskedPhone: res.masked_phone,
-        },
-      });
-    } catch (err) {
-      setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -172,8 +151,6 @@ export default function LoginPage() {
           {loading ? t("loading") : isSignUp ? "Registrarse" : t("login_signin")}
         </button>
       </form>
-
-      <OAuthButtons onPick={onOAuth} />
 
       <p className="mt-3 text-center text-sm text-ink2">
         {isSignUp ? "¿Ya tienes una cuenta?" : t("login_noaccount")}{" "}

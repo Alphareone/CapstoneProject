@@ -43,7 +43,7 @@ export const useFilterStore = create<FilterState>((set, get) => ({
   toggle: (kind, value) =>
     set((s) => {
       const cur = s[kind];
-      const next = cur.includes(value) ? cur.filter((x) => x !== value) : [...cur, value];
+      const next = cur.includes(value) ? [] : [value];
       return { [kind]: next, page: 1 } as Partial<FilterState>;
     }),
   setRoi: (v) => set((s) => ({ min_roi: s.min_roi === v ? null : v, page: 1 })),

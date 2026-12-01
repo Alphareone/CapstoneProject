@@ -1,4 +1,5 @@
 """Módulo 5.4/5.5 — Propiedades, mapa, facetas y semáforo (lectura)."""
+from collections import Counter
 from datetime import datetime
 import hashlib
 import os
@@ -7,7 +8,7 @@ import json
 from fastapi import APIRouter, Depends, Query, HTTPException
 from pydantic import BaseModel
 import httpx
-from sqlalchemy import distinct, func, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,7 +61,7 @@ _HOUSE_PHOTOS = [
     "https://images.unsplash.com/photo-1568605114967-8130f3a36994?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1583608205776-bfd35f0d9f83?auto=format&fit=crop&w=800&q=80",
-    "https://images.unsplash.com/photo-1518780664697-55e3ad937233?auto=format&fit=crop&w=800&q=80",
+    "https://images.unsplash.com/photo-1518780664697-55e3ad372333?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1605276374104-dee2a0ed3cd6?auto=format&fit=crop&w=800&q=80",
@@ -211,83 +212,83 @@ async def facets(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    kw = dict(
-        county_id=[county_id] if county_id else None, flag=flag,
-        auction_type=auction_type, property_type=property_type,
-        min_opening=None, max_opening=None, min_roi=None, q=q_text,
-    )
-    ids_stmt = q.apply_filters(select(Property.id), **kw)
-    ids = [r[0] for r in (await db.execute(ids_stmt)).all()]
-    if not ids:
-        return FacetsResponse(total=0)
-
-    props = (
-        await db.execute(
-            select(Property)
-            .options(
-                selectinload(Property.financial),
-                selectinload(Property.legal),
-                selectinload(Property.physical),
-            )
-            .where(Property.id.in_(ids))
+    stmt = (
+        select(Property)
+        .options(
+            selectinload(Property.financial),
+            selectinload(Property.legal),
+            selectinload(Property.physical),
         )
-    ).scalars().unique().all()
+        .where(Property.archived.is_(False))
+    )
+    if q_text:
+        like = f"%{q_text.lower()}%"
+        from sqlalchemy import func, or_
+        stmt = stmt.where(
+            or_(func.lower(Property.address).like(like), func.lower(Property.city).like(like))
+        )
 
-    roi_vals = []
-    valid_ids = []
+    props = (await db.execute(stmt)).scalars().unique().all()
+    counties_rows = (await db.execute(select(County.id, County.name))).all()
+    county_names = {cid: name for cid, name in counties_rows}
+
+    records = []
     for p in props:
         opening, _, _, r_roi, _, _ = _derive_financials(p)
         if min_opening is not None and (opening is None or opening < min_opening):
             continue
         if max_opening is not None and (opening is None or opening > max_opening):
             continue
-        if r_roi is not None:
-            roi_vals.append(r_roi)
-        if min_roi is None or (r_roi is not None and r_roi >= min_roi):
-            valid_ids.append(p.id)
+        records.append({
+            "flag": p.flag,
+            "county_id": p.county_id,
+            "auction_type": p.legal.auction_type if p.legal else None,
+            "property_type": p.property_type,
+            "roi": r_roi,
+        })
 
-    total = len(valid_ids)
-    if not valid_ids:
-        return FacetsResponse(total=0)
+    def matches(rec: dict, *, ignore: str | None = None) -> bool:
+        if ignore != "flag" and flag and rec["flag"] not in flag:
+            return False
+        if ignore != "county_id" and county_id and rec["county_id"] != county_id:
+            return False
+        if ignore != "auction_type" and auction_type and rec["auction_type"] not in auction_type:
+            return False
+        if ignore != "property_type" and property_type and rec["property_type"] not in property_type:
+            return False
+        if ignore != "min_roi" and min_roi is not None and (rec["roi"] is None or rec["roi"] < min_roi):
+            return False
+        return True
 
-    flag_rows = (
-        await db.execute(
-            select(func.coalesce(Property.flag, PropertyLegal.documentary_flag), func.count())
-            .outerjoin(PropertyLegal, PropertyLegal.property_id == Property.id)
-            .where(Property.id.in_(valid_ids))
-            .group_by(func.coalesce(Property.flag, PropertyLegal.documentary_flag))
-        )
-    ).all()
-    ptype_rows = (
-        await db.execute(
-            select(Property.property_type, func.count())
-            .where(Property.id.in_(valid_ids)).group_by(Property.property_type)
-        )
-    ).all()
-    county_rows = (
-        await db.execute(
-            select(County.id, County.name, func.count())
-            .join(Property, Property.county_id == County.id)
-            .where(Property.id.in_(valid_ids)).group_by(County.id, County.name)
-        )
-    ).all()
-    at_rows = (
-        await db.execute(
-            select(PropertyLegal.auction_type, func.count())
-            .where(PropertyLegal.property_id.in_(valid_ids))
-            .group_by(PropertyLegal.auction_type)
-        )
-    ).all()
-
-    buckets = [
-        {"gte": t, "count": sum(1 for v in roi_vals if v >= t)} for t in (100, 35, 15)
+    total = sum(1 for r in records if matches(r))
+    flag_counts = Counter(
+        r["flag"] for r in records if r["flag"] and matches(r, ignore="flag")
+    )
+    county_counts = Counter(
+        r["county_id"] for r in records if r["county_id"] and matches(r, ignore="county_id")
+    )
+    at_counts = Counter(
+        r["auction_type"] for r in records if r["auction_type"] and matches(r, ignore="auction_type")
+    )
+    ptype_counts = Counter(
+        r["property_type"] for r in records if r["property_type"] and matches(r, ignore="property_type")
+    )
+    roi_pool = [
+        r["roi"] for r in records if r["roi"] is not None and matches(r, ignore="min_roi")
     ]
+    buckets = [
+        {"gte": t, "count": sum(1 for v in roi_pool if v >= t)} for t in (100, 35, 15)
+    ]
+
     return FacetsResponse(
         total=total,
-        flag={k: v for k, v in flag_rows if k},
-        county=[{"county_id": cid, "name": name, "count": c} for cid, name, c in county_rows],
-        auction_type={k: v for k, v in at_rows if k},
-        property_type={k: v for k, v in ptype_rows if k},
+        flag=dict(flag_counts),
+        county=[
+            {"county_id": cid, "name": county_names.get(cid, cid), "count": cnt}
+            for cid, cnt in county_counts.items()
+        ],
+        auction_type=dict(at_counts),
+        property_type=dict(ptype_counts),
         roi_buckets=buckets,
     )
 

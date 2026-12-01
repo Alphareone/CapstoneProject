@@ -1,3 +1,4 @@
+import type { LatLngBoundsExpression } from "leaflet";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
 
 import { usePropertyMap } from "@/hooks/useProperties";
@@ -13,6 +14,12 @@ const COLOR: Record<string, string> = {
 
 // Centro de Mercer County / Trenton, New Jersey.
 const NJ_CENTER: [number, number] = [40.26, -74.71];
+
+// Límites de Norteamérica para evitar vista mundial repetida y bordes vacíos.
+const NORTH_AMERICA_BOUNDS: LatLngBoundsExpression = [
+  [15.0, -135.0],
+  [60.0, -55.0],
+];
 
 export default function PropertyMap({ onOpen }: { onOpen: (id: string) => void }) {
   const flag = useFilterStore((s) => s.flag);
@@ -34,10 +41,18 @@ export default function PropertyMap({ onOpen }: { onOpen: (id: string) => void }
 
   return (
     <div className="card-surface overflow-hidden" style={{ height: "70vh" }}>
-      <MapContainer center={NJ_CENTER} zoom={10} style={{ height: "100%", width: "100%" }}>
+      <MapContainer
+        center={NJ_CENTER}
+        zoom={10}
+        minZoom={6}
+        maxBounds={NORTH_AMERICA_BOUNDS}
+        maxBoundsViscosity={1.0}
+        style={{ height: "100%", width: "100%" }}
+      >
         <TileLayer
-          attribution='&copy; OpenStreetMap'
+          attribution="&copy; OpenStreetMap"
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          noWrap={true}
         />
         {features.map((f) => {
           const s = flagShort(f.flag);
